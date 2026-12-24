@@ -4,6 +4,10 @@ import { z } from "zod";
 config({ path: "../../.env" }); // cwd apps/api hota hai, toh root ki .env
 
 const schema = z.object({
+      ENABLE_EVAL_TOKEN: z
+    .string()
+    .default("true")
+    .transform((v) => v === "true"),
   DATABASE_URL: z.string().url(),
   API_PORT: z.coerce.number().default(4000),
   JWT_SECRET: z.string().min(16),

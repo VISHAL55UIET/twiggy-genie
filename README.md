@@ -23,7 +23,7 @@ Allergen, diet, budget and confirmation rules are enforced **in code**, not in t
 
 | | URL |
 |---|---|
-| **Genie (web app)** | https://twiggy-genie-jet-rho.vercel.app |
+| **Genie (web app)** | https://twiggy-genie-liart-ten.vercel.app/login |
 | **MCP endpoint** (Streamable HTTP, bearer auth) | `https://twiggy-genie-jet-rho.vercel.app/mcp` <!-- TODO: verify this rewrite works, or replace with the twiggy-mcp URL --> |
 | **Test token** | `POST https://twiggy-genie-jet-rho.vercel.app/api/eval/token` |
 | **Commerce API** | `<API_URL>` <!-- TODO: your twiggy-api Vercel URL --> |

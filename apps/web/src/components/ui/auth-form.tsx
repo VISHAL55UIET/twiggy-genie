@@ -1,185 +1,91 @@
 "use client";
 
-import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
 
-type AuthFormProps = {
-  mode?: "login" | "signup";
-  onSubmit?: (payload: { email: string; password: string }) => Promise<void> | void;
-  demoCredentials?: { email: string; password: string };
-};
+const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
+const DIETS = [
+  ["veg", "Vegetarian"],
+  ["eggetarian", "Eggetarian"],
+  ["jain", "Jain"],
+  ["nonveg", "Non-veg"],
+] as const;
 
-export function AuthForm({
-  mode = "login",
-  onSubmit,
-  demoCredentials,
-}: AuthFormProps) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
+export function AuthForm({ mode }: { mode: "login" | "signup" }) {
+  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const isLogin = mode === "login";
-
-  async function handleSubmit(e: React.FormEvent) {
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    setBusy(true);
     setError(null);
-
-    if (!email.trim() || password.length < 6) {
-      setError("Enter a valid email and a password (min 6 characters).");
+    const f = new FormData(e.currentTarget);
+    const body: Record<string, unknown> = { email: f.get("email"), password: f.get("password") };
+    if (mode === "signup") {
+      Object.assign(body, {
+        name: f.get("name") || undefined,
+        address: f.get("address") || undefined,
+        city: f.get("city"),
+        diet: f.get("diet"),
+        allergens: String(f.get("allergens") ?? "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        budget: Number(f.get("budget") || 500),
+      });
+    }
+    const res = await fetch(`/api/auth/${mode}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (res.ok) {
+      router.push("/chat");
+      router.refresh();
       return;
     }
-
-    try {
-      setLoading(true);
-      await onSubmit?.({ email: email.trim(), password });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Authentication failed.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function fillDemo() {
-    if (!demoCredentials) return;
-    setEmail(demoCredentials.email);
-    setPassword(demoCredentials.password);
-    setError(null);
+    const data = await res.json().catch(() => null);
+    const first = data?.error?.details?.[0];
+    setError(first ? `${first.path}: ${first.message}` : (data?.error?.message ?? "Something went wrong"));
+    setBusy(false);
   }
 
   return (
-    <div className="auth">
-      <div className="card" style={{ maxWidth: 480, gap: 16 }}>
-        <div className="actions" style={{ justifyContent: "space-between" }}>
-          <div className="actions" style={{ gap: 10 }}>
-            <span
-              aria-hidden="true"
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: 10,
-                display: "grid",
-                placeItems: "center",
-                fontWeight: 700,
-                fontSize: 13,
-                color: "var(--brand)",
-                background: "rgba(252, 128, 25, 0.14)",
-                border: "1px solid rgba(252, 128, 25, 0.35)",
-              }}
-            >
-              TG
-            </span>
-            <div>
-              <h1 style={{ fontSize: 20, lineHeight: 1.2 }}>Twiggy Genie</h1>
-              <div className="muted small">MCP Commerce &amp; Safe Ordering</div>
+    <main className="auth">
+      <form className="card" onSubmit={onSubmit}>
+        <h1>Twiggy Genie</h1>
+        <p className="muted">{mode === "login" ? "Log in to order" : "Create your account"}</p>
+
+        <label>Email<input name="email" type="email" required autoComplete="email" /></label>
+        <label>Password<input name="password" type="password" required minLength={mode === "signup" ? 8 : 1} autoComplete={mode === "signup" ? "new-password" : "current-password"} /></label>
+
+        {mode === "signup" && (
+          <>
+            <label>Name<input name="name" /></label>
+            <label>Delivery address<input name="address" required placeholder="Flat, street, area" /></label>
+            <div className="row">
+              <label>City
+                <select name="city" defaultValue="Bengaluru">{CITIES.map((c) => <option key={c}>{c}</option>)}</select>
+              </label>
+              <label>Diet
+                <select name="diet" defaultValue="veg">{DIETS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+              </label>
             </div>
-          </div>
-          <span className="muted small">/mcp</span>
-        </div>
-
-        <p className="muted small" style={{ margin: 0 }}>
-          Every cart, allergen rule, Jain/veg filter, and confirmation lock is
-          scoped to your account across Web chat and MCP.
-        </p>
-
-        <div className="row">
-          <div className="trace done">
-            <strong>6</strong> <span className="muted small">Cities</span>
-          </div>
-          <div className="trace done">
-            <strong>3,000</strong> <span className="muted small">Dishes</span>
-          </div>
-        </div>
-
-        <div className="actions">
-          {["Allergen Lock", "₹2k Re-Confirm", "Preview ID Required"].map((tag) => (
-            <button key={tag} type="button" className="chip" tabIndex={-1}>
-              {tag}
-            </button>
-          ))}
-        </div>
-
-        <div>
-          <h2 style={{ margin: 0, fontSize: 18 }}>
-            {isLogin ? "Welcome back" : "Create your account"}
-          </h2>
-          <div className="muted small">
-            {isLogin
-              ? "Sign in to access your diet profile, live cart, and orders."
-              : "Set up your diet, allergens, and default budget once."}
-          </div>
-        </div>
-
-        {error && (
-          <div className="error small" role="alert">
-            {error}
-          </div>
+            <label>Allergens <span className="muted">(comma separated)</span>
+              <input name="allergens" placeholder="peanut, dairy" />
+            </label>
+            <label>Default budget (₹)<input name="budget" type="number" min={50} defaultValue={500} /></label>
+          </>
         )}
 
-        <form onSubmit={handleSubmit} noValidate style={{ display: "grid", gap: 12 }}>
-          <label htmlFor="auth-email">
-            Email
-            <input
-              id="auth-email"
-              type="email"
-              autoComplete="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-            />
-          </label>
-
-          <label htmlFor="auth-password">
-            <span className="actions" style={{ justifyContent: "space-between", width: "100%" }}>
-              <span>Password</span>
-              {demoCredentials && isLogin && (
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={fillDemo}
-                  style={{ padding: "3px 8px", fontSize: 12 }}
-                >
-                  Fill demo account
-                </button>
-              )}
-            </span>
-            <span className="actions" style={{ flexWrap: "nowrap", width: "100%" }}>
-              <input
-                id="auth-password"
-                type={showPassword ? "text" : "password"}
-                autoComplete={isLogin ? "current-password" : "new-password"}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-              />
-              <button
-                type="button"
-                className="ghost"
-                onClick={() => setShowPassword((s) => !s)}
-              >
-                {showPassword ? "Hide" : "Show"}
-              </button>
-            </span>
-          </label>
-
-          <button type="submit" disabled={loading}>
-            {loading ? "Signing in..." : isLogin ? "Log in" : "Create account"}
-          </button>
-        </form>
-
-        <div className="actions small muted" style={{ justifyContent: "space-between" }}>
-          <span>
-            {isLogin ? "New here?" : "Already have an account?"}{" "}
-            <Link href={isLogin ? "/signup" : "/login"}>
-              {isLogin ? "Sign up" : "Log in"}
-            </Link>
-          </span>
-          <span>Bearer auth enabled</span>
-        </div>
-      </div>
-    </div>
+        {error && <p className="error">{error}</p>}
+        <button disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Log in" : "Sign up"}</button>
+        <p className="muted center">
+          {mode === "login" ? <>New here? <Link href="/signup">Sign up</Link></> : <>Have an account? <Link href="/login">Log in</Link></>}
+        </p>
+      </form>
+    </main>
   );
 }

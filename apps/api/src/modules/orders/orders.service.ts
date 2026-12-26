@@ -10,6 +10,7 @@ import { haversineKm, travelMinutes } from "../../lib/geo.js";
 import { computeCartHash } from "../confirmations/cart-hash.js";
 import { HIGH_VALUE_THRESHOLD, loadCart } from "../cart/cart.service.js";
 import { getUserById } from "../users/users.service.js";
+import { advanceUserOrders } from "../simulator/simulator.js";
 
 const isUuid = (s: string) => z.uuid().safeParse(s).success;
 
@@ -199,6 +200,7 @@ export async function placeOrder(userId: string, confirmationId: string, acknowl
 }
 
 async function findOwnOrder(userId: string, orderId: string) {
+  await advanceUserOrders(userId);
   if (!isUuid(orderId)) throw notFoundError("Order not found");
   const [o] = await db
     .select()
@@ -214,6 +216,7 @@ export async function trackOrder(userId: string, orderId: string) {
 }
 
 export async function listOrders(userId: string, limit = 20) {
+  await advanceUserOrders(userId);
   const rows = await db
     .select()
     .from(orders)

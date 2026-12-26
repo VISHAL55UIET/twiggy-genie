@@ -1,6 +1,5 @@
 "use client";
-
-import { parseToolOutput, type ToolPartInfo } from "@/lib/agent/tool-parts";
+import { parseToolOutput, type ToolPartInfo } from "@twiggy/agent";
 
 const LABELS: Record<string, string> = {
   search_restaurants: "Searching restaurants",

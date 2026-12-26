@@ -2,14 +2,23 @@
   "name": "@twiggy/evals",
   "private": true,
   "type": "module",
-  "scripts": {
-    "eval": "tsx src/runner.ts",
-    "report": "tsx src/report.ts",
-    "typecheck": "tsc --noEmit"
-  },
+ "scripts": {
+  "eval": "tsx src/runner.ts",
+  "report": "tsx src/report.ts",
+  "test": "vitest run",
+  "typecheck": "tsc --noEmit"
+},
   "devDependencies": {
     "@types/node": "^22.10.2",
     "tsx": "^4.19.2",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@ai-sdk/google": "3",
+    "@ai-sdk/mcp": "1",
+    "@twiggy/agent": "workspace:^",
+    "ai": "6",
+    "dotenv": "^18.0.10"
   }
 }

@@ -1,8 +1,7 @@
 import { google } from "@ai-sdk/google";
 import { createMCPClient } from "@ai-sdk/mcp";
 import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from "ai";
-import { guardTools } from "@/lib/agent/guard-tools";
-import { buildSystemPrompt } from "@/lib/agent/system-prompt";
+import { buildSystemPrompt, guardTools } from "@twiggy/agent";
 import { fetchMe, getToken } from "@/lib/server-api";
 
 export const runtime = "nodejs";

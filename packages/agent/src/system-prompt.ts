@@ -1,6 +1,12 @@
-import type { Me } from "../server-api";
+export interface AgentProfile {
+  diet: string;
+  allergens: string[];
+  city: string | null;
+  defaultBudget: number;
+}
 
-export function buildSystemPrompt(me: Me): string {
+export function buildSystemPrompt(me: AgentProfile): string {
+  
   return `You are Genie, Twiggy's food-ordering assistant. Be brief and friendly. Reply in the user's language (English, Hindi or Hinglish). Prices are in rupees (₹).
 
 User profile (enforced by the server, you cannot override it):

@@ -5,7 +5,7 @@ import { DefaultChatTransport } from "ai";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { toolPartInfo, type AnyPart } from "@/lib/agent/tool-parts";
+import { toolPartInfo, type AnyPart } from "@twiggy/agent";
 import { CartPanel } from "../cart-panel/cart-panel";
 import { ToolTrace } from "../tool-trace/tool-trace";
 

@@ -73,9 +73,14 @@ export async function POST(req: Request) {
       baseURL: "https://api.groq.com/openai/v1",
     });
 
+    const systemPrompt = `${buildSystemPrompt(me)}
+
+Language rule: If the user writes or speaks in Hinglish/Hindi (e.g., "2 masala dosa add kar do"), reply in natural, friendly Hinglish.
+ALWAYS pass exact English dish/restaurant names and canonical enum values to MCP tool arguments.`;
+
     const result = streamText({
       model: provider.chat(process.env.LLM_MODEL ?? "openai/gpt-oss-120b"),
-      system: buildSystemPrompt(me),
+      system: systemPrompt,
       messages: modelMessages,
       maxOutputTokens: 700,
       tools,

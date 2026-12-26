@@ -767,3 +767,14 @@ button.btn-cancel-order:hover:not(:disabled) {
 
 .order-card.st-cancelled, .order-status.st-cancelled { border-left-color: #ff6b6b; }
 .order-status.st-cancelled { background: rgba(255, 107, 107, 0.16); color: #ffa8a8; border-color: rgba(255, 107, 107, 0.38); }
+button.mic-active {
+  background: rgba(255, 107, 107, 0.22);
+  border-color: #ff6b6b;
+  color: #ffb3b3;
+}
+
+button.tts-active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: #38bdf8;
+  color: #7dd3fc;
+}

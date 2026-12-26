@@ -9,6 +9,7 @@ import { CartPanel } from "../cart-panel/cart-panel";
 import { ToolTrace } from "../tool-trace/tool-trace";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import remarkGfm from "remark-gfm";
+import { useVoice } from "./use-voice";
 
 const transport = new DefaultChatTransport({ api: "/api/chat" });
 
@@ -279,6 +280,28 @@ export function ChatView({ user }: Props) {
     setInputValue("");
   }
 
+  const { supported, listening, speakEnabled, setSpeakEnabled, toggleListen, speak } = useVoice(
+    (transcript) => {
+      setInputValue(transcript);
+      submit(transcript);
+    },
+  );
+
+  const lastSpokenIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!speakEnabled || status !== "ready") return;
+    const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
+    if (!lastAssistant || lastSpokenIdRef.current === lastAssistant.id) return;
+    const text = lastAssistant.parts
+      .filter((p) => p.type === "text" && "text" in p)
+      .map((p: any) => p.text)
+      .join(" ");
+    if (text) {
+      lastSpokenIdRef.current = lastAssistant.id;
+      speak(text);
+    }
+  }, [messages, status, speakEnabled, speak]);
+
   function confirmPreviewOrder() {
     if (!pendingPreview || busy) return;
     if (pendingPreview.requiresHighValueConfirmation && !highValueAck) return;
@@ -496,6 +519,28 @@ export function ChatView({ user }: Props) {
             disabled={busy}
             autoFocus
           />
+          {supported && (
+            <button
+              type="button"
+              className={`ghost ${listening ? "mic-active" : ""}`}
+              onClick={toggleListen}
+              disabled={busy}
+              title="Voice order (Hinglish / English)"
+            >
+              {listening ? "Listening…" : "🎤"}
+            </button>
+          )}
+          <button
+            type="button"
+            className={`ghost ${speakEnabled ? "tts-active" : ""}`}
+            onClick={() => {
+              if (speakEnabled && "speechSynthesis" in window) window.speechSynthesis.cancel();
+              setSpeakEnabled((v) => !v);
+            }}
+            title={speakEnabled ? "Voice reply ON" : "Voice reply OFF"}
+          >
+            {speakEnabled ? "🔊" : "🔇"}
+          </button>
           {busy ? (
             <button type="button" className="ghost stop-btn" onClick={() => stop()}>
               Stop

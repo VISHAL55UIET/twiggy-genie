@@ -1,4 +1,3 @@
-
 import { createOpenAI } from "@ai-sdk/openai";
 import { createMCPClient } from "@ai-sdk/mcp";
 import {
@@ -15,30 +14,41 @@ export const maxDuration = 60;
 
 export async function POST(req: Request) {
   const token = await getToken();
-
   if (!token) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const me = await fetchMe(token);
-
   if (!me) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { messages } = (await req.json()) as {
-    messages: UIMessage[];
-  };
+  let messages: UIMessage[] = [];
+  try {
+    const body = (await req.json()) as { messages?: UIMessage[] };
+    messages = Array.isArray(body?.messages) ? body.messages : [];
+  } catch {
+    return Response.json({ error: "Invalid request body" }, { status: 400 });
+  }
 
-  let mcpClient: Awaited<ReturnType<typeof createMCPClient>>;
+  if (!process.env.GROQ_API_KEY) {
+    return Response.json({ error: "Model API key missing" }, { status: 500 });
+  }
+
+  let mcpClient: Awaited<ReturnType<typeof createMCPClient>> | null = null;
+  let closed = false;
+
+  const closeMcp = async () => {
+    if (closed || !mcpClient) return;
+    closed = true;
+    await mcpClient.close().catch(() => {});
+  };
 
   try {
     mcpClient = await createMCPClient({
       transport: {
         type: "http",
-        url:
-          process.env.MCP_SERVER_URL ??
-          "http://localhost:4100/mcp",
+        url: process.env.MCP_SERVER_URL ?? "http://localhost:4100/mcp",
         headers: {
           Authorization: `Bearer ${token}`,
         },
@@ -46,7 +56,6 @@ export async function POST(req: Request) {
     });
   } catch (err) {
     console.error("MCP connect failed", err);
-
     return Response.json(
       { error: "Ordering service unavailable" },
       { status: 502 },
@@ -54,38 +63,35 @@ export async function POST(req: Request) {
   }
 
   try {
-    const tools = guardTools(await mcpClient.tools(), messages);
+    const rawTools = await mcpClient.tools();
+    const tools = guardTools(rawTools, messages);
+    const contextMessages = messages.slice(-16);
+    const modelMessages = await convertToModelMessages(contextMessages);
 
-    const recentMessages = messages.slice(-8);
+    const provider = createOpenAI({
+      apiKey: process.env.GROQ_API_KEY,
+      baseURL: "https://api.groq.com/openai/v1",
+    });
 
     const result = streamText({
-      model: createOpenAI({
-        apiKey: process.env.GROQ_API_KEY,
-        baseURL: "https://api.groq.com/openai/v1",
-      }).chat(
-        process.env.LLM_MODEL ?? "openai/gpt-oss-120b",
-      ),
-
+      model: provider.chat(process.env.LLM_MODEL ?? "openai/gpt-oss-120b"),
       system: buildSystemPrompt(me),
-
-      messages: await convertToModelMessages(recentMessages),
-
+      messages: modelMessages,
       maxOutputTokens: 700,
-
       tools,
-
       stopWhen: stepCountIs(10),
-
       abortSignal: req.signal,
-
       onFinish: async () => {
-        await mcpClient.close();
+        await closeMcp();
       },
-
       onError: async ({ error }) => {
         console.error("Groq stream error:", error);
-        await mcpClient.close();
+        await closeMcp();
       },
+    });
+
+    req.signal.addEventListener("abort", () => {
+      void closeMcp();
     });
 
     return result.toUIMessageStreamResponse({
@@ -93,8 +99,7 @@ export async function POST(req: Request) {
     });
   } catch (err) {
     console.error("Chat initialization failed:", err);
-    await mcpClient.close();
-
+    await closeMcp();
     return Response.json(
       { error: "Chat service unavailable" },
       { status: 500 },

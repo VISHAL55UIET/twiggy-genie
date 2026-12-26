@@ -13,7 +13,7 @@ const transport = new DefaultChatTransport({ api: "/api/chat" });
 
 const MAX_THREADS = 25;
 const MAX_SAVED = 60;
-const CART_TOOLS = new Set(["add_to_cart", "update_cart_item", "clear_cart", "view_cart", "place_order"]);
+const CART_TOOLS = new Set(["add_to_cart", "update_cart_item", "clear_cart", "view_cart", "preview_order", "place_order"]);
 const SUGGESTIONS = [
   "Order something spicy under ₹300 that arrives in 30 minutes",
   "Best rated desserts near me",
@@ -34,6 +34,15 @@ interface OrderSummary {
   total: number;
   etaMinutes?: number;
   createdAt?: string;
+}
+
+interface PendingPreview {
+  confirmationId: string;
+  restaurantName?: string;
+  total: number;
+  etaMinutes?: number;
+  address?: string;
+  requiresHighValueConfirmation: boolean;
 }
 
 interface Props {
@@ -70,6 +79,8 @@ export function ChatView({ user }: Props) {
   const [inputValue, setInputValue] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [highValueAck, setHighValueAck] = useState(false);
+  const [dismissedPreviewId, setDismissedPreviewId] = useState<string | null>(null);
 
   const busy = status === "submitted" || status === "streaming";
   const endRef = useRef<HTMLDivElement>(null);
@@ -93,6 +104,45 @@ export function ChatView({ user }: Props) {
     } catch {}
     setHydrated(true);
   }, [threadsKey, ordersKey, setMessages]);
+
+  const pendingPreview = useMemo<PendingPreview | null>(() => {
+    let latestPreview: PendingPreview | null = null;
+    let placedAfterPreview = false;
+
+    for (const m of messages) {
+      for (const p of m.parts) {
+        const info = toolPartInfo(p as AnyPart);
+        if (!info || info.state !== "output-available") continue;
+        const parsed = parseToolOutput(info.output, info.errorText);
+        const d = parsed?.data as any;
+        if (info.name === "preview_order" && d?.confirmationId) {
+          latestPreview = {
+            confirmationId: String(d.confirmationId),
+            restaurantName: d.restaurantName ?? d.restaurant?.name,
+            total: Number(d.total ?? 0),
+            etaMinutes: d.etaMinutes,
+            address: d.address ?? d.deliveryAddress,
+            requiresHighValueConfirmation: Boolean(d.requiresHighValueConfirmation || Number(d.total ?? 0) > 2000),
+          };
+          placedAfterPreview = false;
+        }
+        if (info.name === "place_order" && !parsed?.isError) {
+          placedAfterPreview = true;
+        }
+        if (info.name === "add_to_cart" || info.name === "update_cart_item" || info.name === "clear_cart") {
+          placedAfterPreview = true;
+        }
+      }
+    }
+
+    if (!latestPreview || placedAfterPreview) return null;
+    if (dismissedPreviewId === latestPreview.confirmationId) return null;
+    return latestPreview;
+  }, [messages, dismissedPreviewId]);
+
+  useEffect(() => {
+    setHighValueAck(false);
+  }, [pendingPreview?.confirmationId]);
 
   useEffect(() => {
     if (!hydrated || status !== "ready") return;
@@ -175,6 +225,7 @@ export function ChatView({ user }: Props) {
     setActiveThreadId(nextId);
     setMessages([]);
     setHistoryOpen(false);
+    setDismissedPreviewId(null);
   }
 
   function openThread(thread: SavedThread) {
@@ -202,6 +253,15 @@ export function ChatView({ user }: Props) {
     if (!t || busy) return;
     sendMessage({ text: t });
     setInputValue("");
+  }
+
+  function confirmPreviewOrder() {
+    if (!pendingPreview || busy) return;
+    if (pendingPreview.requiresHighValueConfirmation && !highValueAck) return;
+    sendMessage({
+      text: `yes, confirm order with confirmationId ${pendingPreview.confirmationId}`,
+    });
+    setDismissedPreviewId(pendingPreview.confirmationId);
   }
 
   async function logout() {
@@ -320,6 +380,46 @@ export function ChatView({ user }: Props) {
               })}
             </div>
           ))}
+
+          {pendingPreview && !busy && (
+            <div className="preview-gate" role="region" aria-label="Order confirmation">
+              <div className="preview-head">
+                <b>Preview ready · Confirmation required</b>
+                <span className="muted small">₹{pendingPreview.total}{pendingPreview.etaMinutes ? ` · ${pendingPreview.etaMinutes} min` : ""}</span>
+              </div>
+              <div className="muted small">
+                {pendingPreview.restaurantName ? `${pendingPreview.restaurantName} · ` : ""}
+                ID: {pendingPreview.confirmationId.slice(0, 10)}…
+              </div>
+              {pendingPreview.requiresHighValueConfirmation && (
+                <label className="warn small" style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
+                  <input
+                    type="checkbox"
+                    style={{ width: "auto" }}
+                    checked={highValueAck}
+                    onChange={(e) => setHighValueAck(e.target.checked)}
+                  />
+                  Order is above ₹2,000 — I re-confirm placing this order.
+                </label>
+              )}
+              <div className="actions" style={{ marginTop: 10 }}>
+                <button
+                  type="button"
+                  disabled={pendingPreview.requiresHighValueConfirmation && !highValueAck}
+                  onClick={confirmPreviewOrder}
+                >
+                  Yes, place order
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => setDismissedPreviewId(pendingPreview.confirmationId)}
+                >
+                  Keep editing
+                </button>
+              </div>
+            </div>
+          )}
 
           {status === "submitted" && (
             <div className="msg assistant">

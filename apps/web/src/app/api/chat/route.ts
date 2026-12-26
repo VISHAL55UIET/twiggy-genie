@@ -83,18 +83,42 @@ export async function POST(req: Request) {
       ...guardedTools,
       create_group_cart: tool({
         description:
-          "Create a shareable group cart link for a restaurant so friends can add dishes before checkout.",
+          "Create a shareable group cart link so friends can add dishes before checkout. If restaurantId is omitted, it automatically uses the restaurant from the user's active cart.",
         inputSchema: z.object({
-          restaurantId: z.string().describe("Restaurant ID, e.g. R001"),
+          restaurantId: z
+            .string()
+            .optional()
+            .describe("Optional restaurant ID (e.g. R001). Omit to use active cart's restaurant."),
         }),
         execute: async ({ restaurantId }) => {
+          let resolvedRestaurantId = restaurantId?.trim();
+
+          if (!resolvedRestaurantId) {
+            const cartRes = await fetch(`${apiBase}/api/cart`, {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            const cartData = await cartRes.json().catch(() => ({}));
+            resolvedRestaurantId =
+              cartData?.restaurantId ??
+              cartData?.cart?.restaurantId ??
+              cartData?.restaurant?.id ??
+              cartData?.items?.[0]?.restaurantId;
+          }
+
+          if (!resolvedRestaurantId) {
+            return {
+              error:
+                "No restaurant found in your cart. Add a dish or tell me which restaurant you want to order from.",
+            };
+          }
+
           const res = await fetch(`${apiBase}/api/group-carts`, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
               Authorization: `Bearer ${token}`,
             },
-            body: JSON.stringify({ restaurantId }),
+            body: JSON.stringify({ restaurantId: resolvedRestaurantId }),
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) {
@@ -102,6 +126,7 @@ export async function POST(req: Request) {
           }
           return {
             id: data.id,
+            restaurantId: resolvedRestaurantId,
             inviteToken: data.inviteToken,
             sharePath: data.sharePath,
             shareUrl: `${origin}${data.sharePath}`,
@@ -128,7 +153,7 @@ export async function POST(req: Request) {
 
 ${contextLine}
 
-Group order rule: When the user asks to create a group cart or shareable group order link for a restaurant, call the create_group_cart tool with its restaurantId (e.g. "R001") and share the exact shareUrl returned.
+Group order rule: When the user asks to create a group cart, group order, or shareable link (even without giving a restaurant ID), call create_group_cart. Pass restaurantId if known from context/search, otherwise omit it so it uses the active cart's restaurant. Return the exact shareUrl.
 
 Language rule: If the user writes or speaks in Hinglish/Hindi (e.g., "2 masala dosa add kar do"), reply in natural, friendly Hinglish.
 ALWAYS pass exact English dish/restaurant names and canonical enum values to MCP tool arguments.`;

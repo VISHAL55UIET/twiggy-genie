@@ -1,4 +1,5 @@
-import { google } from "@ai-sdk/google";
+
+import { createOpenAI } from "@ai-sdk/openai";
 import { createMCPClient } from "@ai-sdk/mcp";
 import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from "ai";
 import { buildSystemPrompt, guardTools } from "@twiggy/agent";
@@ -22,7 +23,7 @@ export async function POST(req: Request) {
       transport: {
         type: "http",
         url: process.env.MCP_SERVER_URL ?? "http://localhost:4100/mcp",
-        headers: { Authorization: `Bearer ${token}` }, // Genie bhi wahi MCP tools use karta hai, user ke apne token ke saath
+        headers: { Authorization: `Bearer ${token}` },
       },
     });
   } catch (err) {
@@ -33,14 +34,17 @@ export async function POST(req: Request) {
   const tools = guardTools(await mcpClient.tools(), messages);
 
   const result = streamText({
-    model: google(process.env.LLM_MODEL ?? "gemini-2.5-flash"),
+    model: createOpenAI({
+      apiKey: process.env.GROQ_API_KEY,
+      baseURL: "https://api.groq.com/openai/v1",
+    })(process.env.LLM_MODEL ?? "openai/gpt-oss-120b"),
     system: buildSystemPrompt(me),
     messages: await convertToModelMessages(messages),
     tools,
     stopWhen: stepCountIs(10),
     abortSignal: req.signal,
     onFinish: async () => {
-      await mcpClient.close(); // stream khatam hone ke baad hi close
+      await mcpClient.close();
     },
     onError: async ({ error }) => {
       console.error("streamText error", error);

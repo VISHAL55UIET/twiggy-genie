@@ -44,8 +44,8 @@ async function ensureUp(name: string, url: string) {
 async function main() {
   await ensureUp("API", `${cfg.apiUrl}/health`);
   await ensureUp("MCP server", cfg.mcpUrl.replace(/\/mcp$/, "/health"));
-  if (!process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
-    console.error("GOOGLE_GENERATIVE_AI_API_KEY missing in .env");
+  if (!process.env.GROQ_API_KEY) {
+    console.error("GROQ_API_KEY missing in .env");
     process.exit(2);
   }
 

@@ -34,10 +34,10 @@ export async function POST(req: Request) {
   const tools = guardTools(await mcpClient.tools(), messages);
 
   const result = streamText({
-    model: createOpenAI({
-      apiKey: process.env.GROQ_API_KEY,
-      baseURL: "https://api.groq.com/openai/v1",
-    })(process.env.LLM_MODEL ?? "openai/gpt-oss-120b"),
+  model: createOpenAI({
+  apiKey: process.env.GROQ_API_KEY,
+  baseURL: "https://api.groq.com/openai/v1",
+}).chat(process.env.LLM_MODEL ?? "openai/gpt-oss-120b"),
     system: buildSystemPrompt(me),
     messages: await convertToModelMessages(messages),
     tools,

@@ -37,6 +37,9 @@ export function ChatView({ user }: Props) {
   const [hydrated, setHydrated] = useState(false);
   const [inputValue, setInputValue] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
+
+  const busy = status === "submitted" || status === "streaming";
 
   useEffect(() => {
     try {
@@ -76,8 +79,6 @@ export function ChatView({ user }: Props) {
     endRef.current?.scrollIntoView({ behavior: status === "streaming" ? "auto" : "smooth" });
   }, [messages.length, status]);
 
-  const busy = status === "submitted" || status === "streaming";
-
   function submit(text: string) {
     const t = text.trim();
     if (!t || busy) return;
@@ -99,30 +100,43 @@ export function ChatView({ user }: Props) {
     }
   }
 
-  const profileMeta = [
-    user.name,
-    user.diet,
-    user.allergens.length ? `no ${user.allergens.join(", ")}` : null,
-    user.city ?? "no city",
-    `₹${user.budget}`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const lastUserText = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.role === "user") {
+        const t = m.parts.find((p) => p.type === "text");
+        if (t && "text" in t && t.text) return t.text;
+      }
+    }
+    return null;
+  }, [messages]);
 
   return (
-    <div className="shell">
+    <div className={`shell ${mobileCartOpen ? "cart-open" : ""}`}>
       <section className="chat">
-        <header>
-          <div style={{ minWidth: 0 }}>
-            <b>Twiggy Genie</b>
-            <span className="muted small"> · {profileMeta}</span>
+        <header className="topbar">
+          <div className="brand-meta">
+            <span className="brand-badge">TG</span>
+            <div className="meta-copy">
+              <b>Twiggy Genie</b>
+              <div className="meta-pills">
+                <span>{user.name}</span>
+                <span>{user.diet}</span>
+                {user.allergens.length > 0 && <span>no {user.allergens.join(", ")}</span>}
+                <span>{user.city ?? "no city"}</span>
+                {user.budget > 0 && <span>₹{user.budget}</span>}
+              </div>
+            </div>
           </div>
 
           <div className="actions">
-            <button type="button" className="ghost" onClick={newChat} disabled={busy || messages.length === 0}>
+            <button type="button" className="ghost mobile-only" onClick={() => setMobileCartOpen((v) => !v)}>
+              {mobileCartOpen ? "Hide cart" : "Cart"}
+            </button>
+            <button type="button" className="btn-new-chat" onClick={newChat} disabled={busy || messages.length === 0}>
               New chat
             </button>
-            <button type="button" className="ghost" onClick={logout} disabled={loggingOut}>
+            <button type="button" className="btn-logout" onClick={logout} disabled={loggingOut}>
               {loggingOut ? "Logging out…" : "Log out"}
             </button>
           </div>
@@ -131,7 +145,11 @@ export function ChatView({ user }: Props) {
         <div className="messages">
           {messages.length === 0 && (
             <div className="empty">
+              <div className="empty-tag">MCP Commerce Agent</div>
               <h2>What are you craving?</h2>
+              <p className="muted">
+                Diet rules, allergens, and order previews are enforced automatically on every tool call.
+              </p>
               <div className="chips">
                 {SUGGESTIONS.map((s) => (
                   <button key={s} type="button" className="chip" disabled={busy} onClick={() => submit(s)}>
@@ -161,10 +179,20 @@ export function ChatView({ user }: Props) {
 
           {status === "submitted" && (
             <div className="msg assistant">
-              <div className="bubble muted">Genie is thinking…</div>
+              <div className="bubble muted typing">Genie is thinking…</div>
             </div>
           )}
-          {error && <p className="error" role="alert">Something went wrong. Please try again.</p>}
+
+          {error && (
+            <div className="error-banner" role="alert">
+              <span>Something went wrong. Please try again.</span>
+              {lastUserText && !busy && (
+                <button type="button" className="ghost" onClick={() => submit(lastUserText)}>
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
           <div ref={endRef} />
         </div>
 
@@ -183,11 +211,11 @@ export function ChatView({ user }: Props) {
             autoFocus
           />
           {busy ? (
-            <button type="button" className="ghost" onClick={() => stop()}>
+            <button type="button" className="ghost stop-btn" onClick={() => stop()}>
               Stop
             </button>
           ) : (
-            <button type="submit" disabled={!inputValue.trim()}>
+            <button type="submit" className="send-btn" disabled={!inputValue.trim()}>
               Send
             </button>
           )}

@@ -35,8 +35,9 @@ export function ChatView({ user }: Props) {
   const { messages, setMessages, sendMessage, status, error, stop } = useChat({ transport });
   const storageKey = `twiggy-chat:${user.id}`;
   const [hydrated, setHydrated] = useState(false);
+  const [inputValue, setInputValue] = useState("");
+  const [loggingOut, setLoggingOut] = useState(false);
 
-  // Page khulte hi purani chat wapas
   useEffect(() => {
     try {
       const raw = localStorage.getItem(storageKey);
@@ -45,7 +46,6 @@ export function ChatView({ user }: Props) {
     setHydrated(true);
   }, [storageKey, setMessages]);
 
-  // Har reply poora hone ke baad save
   useEffect(() => {
     if (!hydrated || status !== "ready") return;
     try {
@@ -54,14 +54,12 @@ export function ChatView({ user }: Props) {
   }, [messages, status, hydrated, storageKey]);
 
   function newChat() {
+    if (busy) return;
     setMessages([]);
     try {
       localStorage.removeItem(storageKey);
     } catch {}
   }
-
-  const input = useState("");
-  const [inputValue, setInputValue] = input;
 
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -75,8 +73,8 @@ export function ChatView({ user }: Props) {
   );
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, status]);
+    endRef.current?.scrollIntoView({ behavior: status === "streaming" ? "auto" : "smooth" });
+  }, [messages.length, status]);
 
   const busy = status === "submitted" || status === "streaming";
 
@@ -88,23 +86,45 @@ export function ChatView({ user }: Props) {
   }
 
   async function logout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      try {
+        localStorage.removeItem(storageKey);
+      } catch {}
+      router.push("/login");
+      router.refresh();
+    }
   }
+
+  const profileMeta = [
+    user.name,
+    user.diet,
+    user.allergens.length ? `no ${user.allergens.join(", ")}` : null,
+    user.city ?? "no city",
+    `₹${user.budget}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div className="shell">
       <section className="chat">
         <header>
-          <div>
+          <div style={{ minWidth: 0 }}>
             <b>Twiggy Genie</b>
-            <span className="muted small"> · {user.name} · {user.diet}{user.allergens.length ? ` · no ${user.allergens.join(", ")}` : ""} · {user.city ?? "no city"}</span>
+            <span className="muted small"> · {profileMeta}</span>
           </div>
 
           <div className="actions">
-            <button className="ghost" onClick={newChat} disabled={busy || messages.length === 0}>New chat</button>
-            <button className="ghost" onClick={logout}>Log out</button>
+            <button type="button" className="ghost" onClick={newChat} disabled={busy || messages.length === 0}>
+              New chat
+            </button>
+            <button type="button" className="ghost" onClick={logout} disabled={loggingOut}>
+              {loggingOut ? "Logging out…" : "Log out"}
+            </button>
           </div>
         </header>
 
@@ -113,7 +133,11 @@ export function ChatView({ user }: Props) {
             <div className="empty">
               <h2>What are you craving?</h2>
               <div className="chips">
-                {SUGGESTIONS.map((s) => <button key={s} className="chip" onClick={() => submit(s)}>{s}</button>)}
+                {SUGGESTIONS.map((s) => (
+                  <button key={s} type="button" className="chip" disabled={busy} onClick={() => submit(s)}>
+                    {s}
+                  </button>
+                ))}
               </div>
             </div>
           )}
@@ -122,6 +146,7 @@ export function ChatView({ user }: Props) {
             <div key={m.id} className={`msg ${m.role}`}>
               {m.parts.map((part, i) => {
                 if (part.type === "text") {
+                  if (!part.text) return null;
                   return m.role === "user" ? (
                     <div key={i} className="bubble">{part.text}</div>
                   ) : (
@@ -134,14 +159,38 @@ export function ChatView({ user }: Props) {
             </div>
           ))}
 
-          {status === "submitted" && <div className="msg assistant"><div className="bubble muted">Genie is thinking…</div></div>}
-          {error && <p className="error">Something went wrong. Please try again.</p>}
+          {status === "submitted" && (
+            <div className="msg assistant">
+              <div className="bubble muted">Genie is thinking…</div>
+            </div>
+          )}
+          {error && <p className="error" role="alert">Something went wrong. Please try again.</p>}
           <div ref={endRef} />
         </div>
 
-        <form className="composer" onSubmit={(e) => { e.preventDefault(); submit(inputValue); }}>
-          <input value={inputValue} onChange={(e) => setInputValue(e.target.value)} placeholder="Ask for food, edit your cart, or say yes to confirm…" autoFocus />
-          {busy ? <button type="button" onClick={() => stop()}>Stop</button> : <button disabled={!inputValue.trim()}>Send</button>}
+        <form
+          className="composer"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit(inputValue);
+          }}
+        >
+          <input
+            value={inputValue}
+            onChange={(e) => setInputValue(e.target.value)}
+            placeholder="Ask for food, edit your cart, or say yes to confirm…"
+            disabled={busy}
+            autoFocus
+          />
+          {busy ? (
+            <button type="button" className="ghost" onClick={() => stop()}>
+              Stop
+            </button>
+          ) : (
+            <button type="submit" disabled={!inputValue.trim()}>
+              Send
+            </button>
+          )}
         </form>
       </section>
 

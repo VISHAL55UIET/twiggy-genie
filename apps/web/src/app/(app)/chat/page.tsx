@@ -11,11 +11,11 @@ export default async function ChatPage() {
 
   return (
     <ChatView
-          user={{
-          id: me.id,
+      user={{
+        id: me.id,
         name: me.name ?? me.email,
         diet: me.diet,
-        allergens: me.allergens,
+        allergens: me.allergens ?? [],
         city: me.city,
         budget: me.defaultBudget,
       }}

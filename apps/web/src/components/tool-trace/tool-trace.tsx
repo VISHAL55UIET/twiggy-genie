@@ -1,4 +1,5 @@
 "use client";
+
 import { parseToolOutput, type ToolPartInfo } from "@twiggy/agent";
 
 const LABELS: Record<string, string> = {
@@ -18,20 +19,20 @@ function summarize(name: string, d: any): string | null {
   if (!d) return null;
   switch (name) {
     case "search_restaurants":
-      return `${d.count} restaurants match`;
+      return `${d.count ?? d.restaurants?.length ?? 0} restaurants match`;
     case "get_menu":
       return `${d.dishes?.length ?? 0} dishes shown, ${d.hiddenByProfile ?? 0} hidden by your profile`;
     case "add_to_cart":
     case "update_cart_item":
     case "clear_cart":
     case "view_cart":
-      return `${d.itemCount} items · ₹${d.total}`;
+      return `${d.itemCount ?? 0} ${d.itemCount === 1 ? "item" : "items"} · ₹${d.total ?? 0}`;
     case "preview_order":
-      return `Preview ready · ₹${d.total} · ETA ${d.etaMinutes} min`;
+      return `Preview ready · ₹${d.total ?? 0} · ETA ${d.etaMinutes ?? "--"} min`;
     case "place_order":
     case "track_order":
     case "cancel_order":
-      return `Order ${String(d.status).toLowerCase()} · ₹${d.total}`;
+      return `Order ${String(d.status ?? "updated").toLowerCase()} · ₹${d.total ?? 0}`;
     default:
       return null;
   }
@@ -39,19 +40,35 @@ function summarize(name: string, d: any): string | null {
 
 export function ToolTrace({ info }: { info: ToolPartInfo }) {
   const running = info.state === "input-streaming" || info.state === "input-available";
-  const out = info.state === "output-available" || info.state === "output-error" ? parseToolOutput(info.output, info.errorText) : null;
-  const failed = out?.isError ?? false;
+  const out =
+    info.state === "output-available" || info.state === "output-error"
+      ? parseToolOutput(info.output, info.errorText)
+      : null;
+  const failed = out?.isError ?? info.state === "output-error";
   const errCode = failed ? ((out?.data as any)?.error ?? "ERROR") : null;
-  const summary = failed ? `${errCode}: ${(out?.data as any)?.message ?? out?.text ?? ""}` : out ? summarize(info.name, out.data) : null;
+  const errMsg = failed ? ((out?.data as any)?.message ?? out?.text ?? info.errorText ?? "Tool failed") : "";
+  const summary = failed ? `${errCode}: ${errMsg}` : out ? summarize(info.name, out.data) : null;
+  const statusClass = failed ? "failed" : running ? "running" : "done";
 
   return (
-    <details className={`trace ${failed ? "failed" : running ? "running" : "done"}`}>
+    <details className={`trace ${statusClass}`}>
       <summary>
-        <span className="dot">{running ? "…" : failed ? "✗" : "✓"}</span>
+        <span className="dot" aria-hidden="true">
+          {running ? "…" : failed ? "✗" : "✓"}
+        </span>
         <b>{LABELS[info.name] ?? info.name}</b>
         {summary && <span className="muted"> · {summary}</span>}
       </summary>
-      <pre>{JSON.stringify({ input: info.input, output: out?.data ?? out?.text }, null, 2)}</pre>
+      <pre>
+        {JSON.stringify(
+          {
+            input: info.input ?? {},
+            output: out?.data ?? out?.text ?? (running ? "Running…" : null),
+          },
+          null,
+          2,
+        )}
+      </pre>
     </details>
   );
 }

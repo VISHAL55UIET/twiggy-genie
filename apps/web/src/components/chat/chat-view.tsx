@@ -373,8 +373,21 @@ export function ChatView({ user }: Props) {
                   return m.role === "user" ? (
                     <div key={i} className="bubble">{part.text}</div>
                   ) : (
-                  <div key={i} className="bubble md">
-  <ReactMarkdown remarkPlugins={[remarkGfm]}>{part.text}</ReactMarkdown>
+    <div key={i} className="bubble md">
+  <ReactMarkdown
+    remarkPlugins={[remarkGfm]}
+    components={{
+      table: ({ children }) => (
+        <div className="table-wrap">
+          <table className="dish-table">{children}</table>
+        </div>
+      ),
+      tbody: ({ children }) => <tbody className="dish-list">{children}</tbody>,
+      td: ({ children }) => <td>{children}</td>,
+    }}
+  >
+    {part.text}
+  </ReactMarkdown>
 </div>
                   );
                 }

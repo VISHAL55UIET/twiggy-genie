@@ -11,7 +11,8 @@ export default async function ChatPage() {
 
   return (
     <ChatView
-      user={{
+          user={{
+          id: me.id,
         name: me.name ?? me.email,
         diet: me.diet,
         allergens: me.allergens,

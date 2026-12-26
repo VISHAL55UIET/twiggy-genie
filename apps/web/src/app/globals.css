@@ -451,3 +451,62 @@ button.btn-logout:hover:not(:disabled) {
   color: #190707;
   border-color: #ff6b6b;
 }
+.history-drawer {
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.history-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.history-list, .orders-list {
+  display: grid;
+  gap: 8px;
+}
+.history-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  text-align: left;
+}
+.history-item.active {
+  border-color: var(--brand);
+}
+.panel-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.panel-tabs .tab {
+  background: var(--panel-2);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+.panel-tabs .tab.active {
+  background: rgba(252, 128, 25, 0.16);
+  color: var(--brand);
+  border-color: rgba(252, 128, 25, 0.45);
+}
+.order-card {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+}
+.order-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.order-status {
+  font-size: 11.5px;
+  color: var(--ok);
+}

@@ -4,20 +4,15 @@ import { useChat } from "@ai-sdk/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { toolPartInfo, type AnyPart } from "@twiggy/agent";
+import { parseToolOutput, toolPartInfo, type AnyPart } from "@twiggy/agent";
 import { CartPanel } from "../cart-panel/cart-panel";
 import { ToolTrace } from "../tool-trace/tool-trace";
 import { DefaultChatTransport, type UIMessage } from "ai";
 
 const transport = new DefaultChatTransport({ api: "/api/chat" });
 
+const MAX_THREADS = 25;
 const MAX_SAVED = 60;
-const isComplete = (m: UIMessage) =>
-  m.parts.every((p) => {
-    const i = toolPartInfo(p as AnyPart);
-    return !i || i.state === "output-available" || i.state === "output-error";
-  });
-
 const CART_TOOLS = new Set(["add_to_cart", "update_cart_item", "clear_cart", "view_cart", "place_order"]);
 const SUGGESTIONS = [
   "Order something spicy under ₹300 that arrives in 30 minutes",
@@ -25,46 +20,169 @@ const SUGGESTIONS = [
   "I want biryani for two",
 ];
 
+interface SavedThread {
+  id: string;
+  title: string;
+  updatedAt: number;
+  messages: UIMessage[];
+}
+
+interface OrderSummary {
+  id: string;
+  restaurantName?: string;
+  status: string;
+  total: number;
+  etaMinutes?: number;
+  createdAt?: string;
+}
+
 interface Props {
   user: { id: string; name: string; diet: string; allergens: string[]; city: string | null; budget: number };
 }
 
+const isComplete = (m: UIMessage) =>
+  m.parts.every((p) => {
+    const i = toolPartInfo(p as AnyPart);
+    return !i || i.state === "output-available" || i.state === "output-error";
+  });
+
+function deriveTitle(msgs: UIMessage[]): string {
+  const firstUser = msgs.find((m) => m.role === "user");
+  const textPart = firstUser?.parts.find((p) => p.type === "text");
+  const raw = textPart && "text" in textPart ? textPart.text.trim() : "";
+  if (!raw) return "New conversation";
+  return raw.length > 36 ? `${raw.slice(0, 36)}…` : raw;
+}
+
 export function ChatView({ user }: Props) {
   const router = useRouter();
-
   const { messages, setMessages, sendMessage, status, error, stop } = useChat({ transport });
-  const storageKey = `twiggy-chat:${user.id}`;
+
+  const threadsKey = `twiggy-threads:${user.id}`;
+  const ordersKey = `twiggy-orders:${user.id}`;
+
+  const [threads, setThreads] = useState<SavedThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string>(() => `t-${Date.now()}`);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [panelTab, setPanelTab] = useState<"cart" | "orders">("cart");
+  const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const [inputValue, setInputValue] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
 
   const busy = status === "submitted" || status === "streaming";
+  const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(storageKey);
-      if (raw) setMessages((JSON.parse(raw) as UIMessage[]).filter(isComplete));
+      const rawThreads = localStorage.getItem(threadsKey);
+      if (rawThreads) {
+        const parsed = JSON.parse(rawThreads) as SavedThread[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setThreads(parsed);
+          setActiveThreadId(parsed[0].id);
+          setMessages(parsed[0].messages.filter(isComplete));
+        }
+      }
+      const rawOrders = localStorage.getItem(ordersKey);
+      if (rawOrders) {
+        const parsedOrders = JSON.parse(rawOrders) as OrderSummary[];
+        if (Array.isArray(parsedOrders)) setOrders(parsedOrders);
+      }
     } catch {}
     setHydrated(true);
-  }, [storageKey, setMessages]);
+  }, [threadsKey, ordersKey, setMessages]);
 
   useEffect(() => {
     if (!hydrated || status !== "ready") return;
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(messages.slice(-MAX_SAVED)));
-    } catch {}
-  }, [messages, status, hydrated, storageKey]);
+    const cleanMessages = messages.filter(isComplete).slice(-MAX_SAVED);
 
-  function newChat() {
+    const extractedOrders: OrderSummary[] = [];
+    for (const m of cleanMessages) {
+      for (const p of m.parts) {
+        const info = toolPartInfo(p as AnyPart);
+        if (!info || (info.state !== "output-available" && info.state !== "output-error")) continue;
+        if (info.name === "place_order" || info.name === "track_order" || info.name === "cancel_order") {
+          const parsed = parseToolOutput(info.output, info.errorText);
+          const d = parsed?.data as any;
+          if (d?.id || d?.orderId) {
+            extractedOrders.push({
+              id: String(d.id ?? d.orderId),
+              restaurantName: d.restaurantName ?? d.restaurant?.name,
+              status: String(d.status ?? "PLACED"),
+              total: Number(d.total ?? 0),
+              etaMinutes: d.etaMinutes,
+              createdAt: d.createdAt,
+            });
+          }
+        }
+      }
+    }
+
+    if (extractedOrders.length > 0) {
+      setOrders((prev) => {
+        const map = new Map<string, OrderSummary>();
+        for (const o of prev) map.set(o.id, o);
+        for (const o of extractedOrders) map.set(o.id, { ...map.get(o.id), ...o });
+        const next = Array.from(map.values()).slice(0, 30);
+        try {
+          localStorage.setItem(ordersKey, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    }
+
+    if (cleanMessages.length === 0) return;
+
+    setThreads((prev) => {
+      const existing = prev.find((t) => t.id === activeThreadId);
+      const nextThread: SavedThread = {
+        id: activeThreadId,
+        title: existing?.title && existing.title !== "New conversation" ? existing.title : deriveTitle(cleanMessages),
+        updatedAt: Date.now(),
+        messages: cleanMessages,
+      };
+      const merged = [nextThread, ...prev.filter((t) => t.id !== activeThreadId)].slice(0, MAX_THREADS);
+      try {
+        localStorage.setItem(threadsKey, JSON.stringify(merged));
+      } catch {}
+      return merged;
+    });
+  }, [messages, status, hydrated, activeThreadId, threadsKey, ordersKey]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const controller = new AbortController();
+    fetch("/api/orders", { cache: "no-store", signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const list = Array.isArray(data) ? data : data?.orders;
+        if (Array.isArray(list) && list.length > 0) {
+          setOrders(list);
+          try {
+            localStorage.setItem(ordersKey, JSON.stringify(list.slice(0, 30)));
+          } catch {}
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [hydrated, ordersKey, messages.length]);
+
+  function startNewChat() {
     if (busy) return;
+    const nextId = `t-${Date.now()}`;
+    setActiveThreadId(nextId);
     setMessages([]);
-    try {
-      localStorage.removeItem(storageKey);
-    } catch {}
+    setHistoryOpen(false);
   }
 
-  const endRef = useRef<HTMLDivElement>(null);
+  function openThread(thread: SavedThread) {
+    if (busy) return;
+    setActiveThreadId(thread.id);
+    setMessages(thread.messages.filter(isComplete));
+    setHistoryOpen(false);
+  }
 
   const finishedCartTools = useMemo(
     () =>
@@ -92,9 +210,6 @@ export function ChatView({ user }: Props) {
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } finally {
-      try {
-        localStorage.removeItem(storageKey);
-      } catch {}
       router.push("/login");
       router.refresh();
     }
@@ -133,7 +248,10 @@ export function ChatView({ user }: Props) {
             <button type="button" className="ghost mobile-only" onClick={() => setMobileCartOpen((v) => !v)}>
               {mobileCartOpen ? "Hide cart" : "Cart"}
             </button>
-            <button type="button" className="btn-new-chat" onClick={newChat} disabled={busy || messages.length === 0}>
+            <button type="button" className="ghost" onClick={() => setHistoryOpen((v) => !v)} disabled={busy}>
+              History ({threads.length})
+            </button>
+            <button type="button" className="btn-new-chat" onClick={startNewChat} disabled={busy || messages.length === 0}>
               New chat
             </button>
             <button type="button" className="btn-logout" onClick={logout} disabled={loggingOut}>
@@ -141,6 +259,32 @@ export function ChatView({ user }: Props) {
             </button>
           </div>
         </header>
+
+        {historyOpen && (
+          <div className="history-drawer">
+            <div className="history-head">
+              <b>Saved chats</b>
+              <button type="button" className="ghost" onClick={() => setHistoryOpen(false)}>Close</button>
+            </div>
+            {threads.length === 0 ? (
+              <p className="muted small">No saved conversations yet.</p>
+            ) : (
+              <div className="history-list">
+                {threads.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={`history-item ${t.id === activeThreadId ? "active" : ""}`}
+                    onClick={() => openThread(t)}
+                  >
+                    <span>{t.title}</span>
+                    <span className="muted small">{t.messages.length} msgs</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="messages">
           {messages.length === 0 && (
@@ -222,7 +366,62 @@ export function ChatView({ user }: Props) {
         </form>
       </section>
 
-      <CartPanel refreshKey={`${finishedCartTools}-${status}`} />
+      <aside className="cart">
+        <div className="panel-tabs">
+          <button
+            type="button"
+            className={panelTab === "cart" ? "tab active" : "tab"}
+            onClick={() => setPanelTab("cart")}
+          >
+            Cart
+          </button>
+          <button
+            type="button"
+            className={panelTab === "orders" ? "tab active" : "tab"}
+            onClick={() => setPanelTab("orders")}
+          >
+            Orders ({orders.length})
+          </button>
+        </div>
+
+        {panelTab === "cart" ? (
+          <CartPanel refreshKey={`${finishedCartTools}-${status}`} />
+        ) : orders.length === 0 ? (
+          <p className="muted small">No orders placed yet.</p>
+        ) : (
+          <div className="orders-list">
+            {orders.map((o) => (
+              <div key={o.id} className="order-card">
+                <div className="order-top">
+                  <b>{o.restaurantName ?? "Order"}</b>
+                  <span className="order-status">{o.status}</span>
+                </div>
+                <div className="muted small">ID: {o.id.slice(0, 8)}… · ₹{o.total}</div>
+                <div className="actions" style={{ marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className="ghost"
+                    disabled={busy}
+                    onClick={() => submit(`track order ${o.id}`)}
+                  >
+                    Track
+                  </button>
+                  {o.status !== "CANCELLED" && o.status !== "DELIVERED" && (
+                    <button
+                      type="button"
+                      className="btn-logout"
+                      disabled={busy}
+                      onClick={() => submit(`cancel order ${o.id}`)}
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </aside>
     </div>
   );
 }

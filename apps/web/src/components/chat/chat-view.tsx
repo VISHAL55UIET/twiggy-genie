@@ -8,6 +8,7 @@ import { parseToolOutput, toolPartInfo, type AnyPart } from "@twiggy/agent";
 import { CartPanel } from "../cart-panel/cart-panel";
 import { ToolTrace } from "../tool-trace/tool-trace";
 import { DefaultChatTransport, type UIMessage } from "ai";
+import remarkGfm from "remark-gfm";
 
 const transport = new DefaultChatTransport({ api: "/api/chat" });
 
@@ -372,7 +373,9 @@ export function ChatView({ user }: Props) {
                   return m.role === "user" ? (
                     <div key={i} className="bubble">{part.text}</div>
                   ) : (
-                    <div key={i} className="bubble md"><ReactMarkdown>{part.text}</ReactMarkdown></div>
+                  <div key={i} className="bubble md">
+  <ReactMarkdown remarkPlugins={[remarkGfm]}>{part.text}</ReactMarkdown>
+</div>
                   );
                 }
                 const info = toolPartInfo(part as AnyPart);

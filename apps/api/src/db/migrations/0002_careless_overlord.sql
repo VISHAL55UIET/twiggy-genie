@@ -1,0 +1,1 @@
+ALTER TABLE "group_carts" ALTER COLUMN "restaurant_id" SET DATA TYPE text;

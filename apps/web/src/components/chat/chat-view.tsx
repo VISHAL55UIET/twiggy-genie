@@ -10,6 +10,7 @@ import { ToolTrace } from "../tool-trace/tool-trace";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import remarkGfm from "remark-gfm";
 import { useVoice } from "./use-voice";
+import { getTimeContext } from "@/lib/context-suggestions";
 
 const transport = new DefaultChatTransport({ api: "/api/chat" });
 
@@ -17,11 +18,6 @@ const MAX_THREADS = 25;
 const MAX_SAVED = 60;
 const CART_TOOLS = new Set(["add_to_cart", "update_cart_item", "clear_cart", "view_cart", "preview_order", "place_order"]);
 const ORDER_STEPS = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"] as const;
-const SUGGESTIONS = [
-  "Order something spicy under ₹300 that arrives in 30 minutes",
-  "Best rated desserts near me",
-  "I want biryani for two",
-];
 
 interface SavedThread {
   id: string;
@@ -106,9 +102,27 @@ export function ChatView({ user }: Props) {
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [highValueAck, setHighValueAck] = useState(false);
   const [dismissedPreviewId, setDismissedPreviewId] = useState<string | null>(null);
+  const [contextLabel, setContextLabel] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<string[]>(() => getTimeContext().suggestions);
 
   const busy = status === "submitted" || status === "streaming";
   const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const q = user.city ? `?city=${encodeURIComponent(user.city)}` : "";
+    fetch(`/api/context${q}`, { signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data) return;
+        if (Array.isArray(data.suggestions) && data.suggestions.length > 0) {
+          setSuggestions(data.suggestions);
+        }
+        if (data.label) setContextLabel(data.label);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [user.city]);
 
   useEffect(() => {
     try {
@@ -347,6 +361,7 @@ export function ChatView({ user }: Props) {
                 {user.allergens.length > 0 && <span>no {user.allergens.join(", ")}</span>}
                 <span>{user.city ?? "no city"}</span>
                 {user.budget > 0 && <span>₹{user.budget}</span>}
+                {contextLabel && <span>{contextLabel}</span>}
               </div>
             </div>
           </div>
@@ -402,7 +417,7 @@ export function ChatView({ user }: Props) {
                 Diet rules, allergens, and order previews are enforced automatically on every tool call.
               </p>
               <div className="chips">
-                {SUGGESTIONS.map((s) => (
+                {suggestions.map((s) => (
                   <button key={s} type="button" className="chip" disabled={busy} onClick={() => submit(s)}>
                     {s}
                   </button>

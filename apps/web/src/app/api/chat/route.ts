@@ -8,6 +8,7 @@ import {
 } from "ai";
 import { buildSystemPrompt, guardTools } from "@twiggy/agent";
 import { fetchMe, getToken } from "@/lib/server-api";
+import { getTimeContext, getWeatherContext } from "@/lib/context-suggestions";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -63,10 +64,20 @@ export async function POST(req: Request) {
   }
 
   try {
-    const rawTools = await mcpClient.tools();
+    const timeCtx = getTimeContext();
+    const [rawTools, wxCtx] = await Promise.all([
+      mcpClient.tools(),
+      getWeatherContext(me.city),
+    ]);
+
     const tools = guardTools(rawTools, messages);
     const contextMessages = messages.slice(-16);
     const modelMessages = await convertToModelMessages(contextMessages);
+
+    const weatherLabel = wxCtx.label ?? null;
+    const contextLine = `Context: IST hour ${timeCtx.hourIST}:00 (${timeCtx.period})${
+      weatherLabel ? `, weather ${weatherLabel}` : ""
+    }. Bias recommendations subtly toward this context while strictly respecting diet, allergens, budget, and open-restaurant rules.`;
 
     const provider = createOpenAI({
       apiKey: process.env.GROQ_API_KEY,
@@ -74,6 +85,8 @@ export async function POST(req: Request) {
     });
 
     const systemPrompt = `${buildSystemPrompt(me)}
+
+${contextLine}
 
 Language rule: If the user writes or speaks in Hinglish/Hindi (e.g., "2 masala dosa add kar do"), reply in natural, friendly Hinglish.
 ALWAYS pass exact English dish/restaurant names and canonical enum values to MCP tool arguments.`;

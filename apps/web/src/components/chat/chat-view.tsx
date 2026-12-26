@@ -15,6 +15,7 @@ const transport = new DefaultChatTransport({ api: "/api/chat" });
 const MAX_THREADS = 25;
 const MAX_SAVED = 60;
 const CART_TOOLS = new Set(["add_to_cart", "update_cart_item", "clear_cart", "view_cart", "preview_order", "place_order"]);
+const ORDER_STEPS = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"] as const;
 const SUGGESTIONS = [
   "Order something spicy under ₹300 that arrives in 30 minutes",
   "Best rated desserts near me",
@@ -62,6 +63,28 @@ function deriveTitle(msgs: UIMessage[]): string {
   const raw = textPart && "text" in textPart ? textPart.text.trim() : "";
   if (!raw) return "New conversation";
   return raw.length > 36 ? `${raw.slice(0, 36)}…` : raw;
+}
+
+function orderStatusClass(status: string): string {
+  switch (status.toUpperCase()) {
+    case "ACCEPTED":
+      return "st-accepted";
+    case "PREPARING":
+      return "st-preparing";
+    case "OUT_FOR_DELIVERY":
+      return "st-delivery";
+    case "DELIVERED":
+      return "st-delivered";
+    case "CANCELLED":
+      return "st-cancelled";
+    default:
+      return "st-placed";
+  }
+}
+
+function stepIndex(status: string): number {
+  const idx = ORDER_STEPS.indexOf(status.toUpperCase() as (typeof ORDER_STEPS)[number]);
+  return idx === -1 ? 0 : idx;
 }
 
 export function ChatView({ user }: Props) {
@@ -373,22 +396,22 @@ export function ChatView({ user }: Props) {
                   return m.role === "user" ? (
                     <div key={i} className="bubble">{part.text}</div>
                   ) : (
-    <div key={i} className="bubble md">
-  <ReactMarkdown
-    remarkPlugins={[remarkGfm]}
-    components={{
-      table: ({ children }) => (
-        <div className="table-wrap">
-          <table className="dish-table">{children}</table>
-        </div>
-      ),
-      tbody: ({ children }) => <tbody className="dish-list">{children}</tbody>,
-      td: ({ children }) => <td>{children}</td>,
-    }}
-  >
-    {part.text}
-  </ReactMarkdown>
-</div>
+                    <div key={i} className="bubble md">
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        components={{
+                          table: ({ children }) => (
+                            <div className="table-wrap">
+                              <table className="dish-table">{children}</table>
+                            </div>
+                          ),
+                          tbody: ({ children }) => <tbody className="dish-list">{children}</tbody>,
+                          td: ({ children }) => <td>{children}</td>,
+                        }}
+                      >
+                        {part.text}
+                      </ReactMarkdown>
+                    </div>
                   );
                 }
                 const info = toolPartInfo(part as AnyPart);
@@ -401,7 +424,10 @@ export function ChatView({ user }: Props) {
             <div className="preview-gate" role="region" aria-label="Order confirmation">
               <div className="preview-head">
                 <b>Preview ready · Confirmation required</b>
-                <span className="muted small">₹{pendingPreview.total}{pendingPreview.etaMinutes ? ` · ${pendingPreview.etaMinutes} min` : ""}</span>
+                <span className="muted small">
+                  ₹{pendingPreview.total}
+                  {pendingPreview.etaMinutes ? ` · ${pendingPreview.etaMinutes} min` : ""}
+                </span>
               </div>
               <div className="muted small">
                 {pendingPreview.restaurantName ? `${pendingPreview.restaurantName} · ` : ""}
@@ -506,35 +532,60 @@ export function ChatView({ user }: Props) {
           <p className="muted small">No orders placed yet.</p>
         ) : (
           <div className="orders-list">
-            {orders.map((o) => (
-              <div key={o.id} className="order-card">
-                <div className="order-top">
-                  <b>{o.restaurantName ?? "Order"}</b>
-                  <span className="order-status">{o.status}</span>
-                </div>
-                <div className="muted small">ID: {o.id.slice(0, 8)}… · ₹{o.total}</div>
-                <div className="actions" style={{ marginTop: 8 }}>
-                  <button
-                    type="button"
-                    className="ghost"
-                    disabled={busy}
-                    onClick={() => submit(`track order ${o.id}`)}
-                  >
-                    Track
-                  </button>
-                  {o.status !== "CANCELLED" && o.status !== "DELIVERED" && (
+            {orders.map((o) => {
+              const sClass = orderStatusClass(o.status);
+              const activeIdx = stepIndex(o.status);
+              const isCancelled = o.status.toUpperCase() === "CANCELLED";
+              const isDelivered = o.status.toUpperCase() === "DELIVERED";
+
+              return (
+                <div key={o.id} className={`order-card ${sClass}`}>
+                  <div className="order-top">
+                    <b>{o.restaurantName ?? "Order"}</b>
+                    <span className={`order-status ${sClass}`}>{o.status}</span>
+                  </div>
+
+                  <div className="order-meta">
+                    <span className="order-id" title={o.id}>#{o.id.slice(0, 8)}</span>
+                    <span className="order-total">₹{o.total}</span>
+                    {o.etaMinutes ? <span className="order-eta">{o.etaMinutes}m</span> : null}
+                  </div>
+
+                  {!isCancelled && (
+                    <div className="order-steps" aria-label={`Order progress: ${o.status}`}>
+                      {ORDER_STEPS.map((step, idx) => (
+                        <span
+                          key={step}
+                          className={`order-step ${idx <= activeIdx ? "done" : ""}`}
+                          title={step}
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="order-actions">
                     <button
                       type="button"
-                      className="btn-logout"
+                      className="btn-track"
                       disabled={busy}
-                      onClick={() => submit(`cancel order ${o.id}`)}
+                      onClick={() => submit(`track order ${o.id}`)}
                     >
-                      Cancel
+                      Track
                     </button>
-                  )}
+                    {!isCancelled && !isDelivered && (
+                      <button
+                        type="button"
+                        className="btn-cancel-order"
+                        disabled={busy}
+                        onClick={() => submit(`cancel order ${o.id}`)}
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </aside>

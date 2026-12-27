@@ -52,7 +52,7 @@ export function CartPanel({ refreshKey }: { refreshKey: string }) {
   const budgetPct = cart && cart.budget > 0 ? Math.min(100, (cart.total / cart.budget) * 100) : 0;
 
   return (
-    <aside className="cart" aria-label="Shopping cart">
+    <div className="cart-body" aria-label="Shopping cart">
       <div className="actions" style={{ justifyContent: "space-between", marginBottom: 12 }}>
         <h2 style={{ margin: 0 }}>Your cart</h2>
         {cart && cart.itemCount > 0 && (
@@ -111,6 +111,6 @@ export function CartPanel({ refreshKey }: { refreshKey: string }) {
           ))}
         </>
       )}
-    </aside>
+    </div>
   );
 }

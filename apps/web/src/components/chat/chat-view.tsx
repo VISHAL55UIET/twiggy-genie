@@ -7,6 +7,7 @@ import ReactMarkdown from "react-markdown";
 import { parseToolOutput, toolPartInfo, type AnyPart } from "@twiggy/agent";
 import { CartPanel } from "../cart-panel/cart-panel";
 import { ToolTrace } from "../tool-trace/tool-trace";
+import { ThemeToggle } from "../ui/theme-toggle";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import remarkGfm from "remark-gfm";
 import { useVoice } from "./use-voice";
@@ -367,6 +368,7 @@ export function ChatView({ user }: Props) {
           </div>
 
           <div className="actions">
+            <ThemeToggle />
             <button type="button" className="ghost mobile-only" onClick={() => setMobileCartOpen((v) => !v)}>
               {mobileCartOpen ? "Hide cart" : "Cart"}
             </button>

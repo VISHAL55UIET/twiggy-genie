@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { ThemeToggle } from "./theme-toggle";
 import "./auth.css";
 
 const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
@@ -70,6 +71,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
 
   return (
     <main className="ag-page">
+      <ThemeToggle className="ag-theme" />
       <aside className="ag-hero">
         <div className="ag-hero-inner">
           <div className="ag-brand"><span className="ag-logo">TG</span>TWIGGY GENIE</div>

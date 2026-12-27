@@ -27,6 +27,7 @@ Allergen, diet, budget and confirmation rules are enforced **in code**, not in t
 | **MCP endpoint** (Streamable HTTP, bearer auth) | `https://twiggy-genie-jet-rho.vercel.app/mcp` <!-- TODO: verify this rewrite works, or replace with the twiggy-mcp URL --> |
 | **Test token** | `POST https://twiggy-genie-jet-rho.vercel.app/api/eval/token` |
 | **Commerce API** | `<API_URL>` <!-- TODO: your twiggy-api Vercel URL --> |
+| **Group order link** | `https://twiggy-genie-liart-ten.vercel.app/group/<token>`, created from Genie, opens without an account |
 
 <!-- TODO: add 1 screenshot of Genie (chat + tool trace + cart) and 1 of MCP Inspector listing the tools -->
 <!-- ![Genie](docs/img/genie.png) ![MCP Inspector](docs/img/inspector.png) -->
@@ -55,6 +56,13 @@ You:   yes
 Genie: [place_order] Order PLACED ✓
 ```
 
+### Bonus features
+
+- **Group orders.** The host starts a group from their cart and shares a link. Friends open it **without an account**, pick dishes under a display name, and see who is getting what. The host moves everyone's picks into their own cart, Genie previews, and the normal confirmation flow places one order.
+- **Suggestions by time of day and weather.** The empty chat shows chips based on the hour (IST) and live weather for the user's city (Open-Meteo, no API key): rain, heat or cold change the picks. Chips are filtered to what the city's menu can actually serve.
+- **Voice ordering.** Speech in (microphone) and spoken replies (toggle), through the browser's Web Speech API.
+- **Light and dark theme** with a toggle on every page; light is the default.
+
 ---
 
 ## Requirements coverage
@@ -71,6 +79,9 @@ Genie: [place_order] Order PLACED ✓
 | G2 | Preference memory from past orders | 🔜 planned | |
 | G3 | Live order tracking pushed into chat | 🔜 planned (polling via `track_order` works today) | |
 | Contract | `POST /api/eval/token` creates a fresh user, returns `{ "token" }` usable as MCP bearer | ✅ | `apps/api/src/modules/auth` |
+| Bonus | Voice ordering (speech in and out) | ✅ | `apps/web/src/components/chat/use-voice.ts` |
+| Bonus | Group orders from a shared link | ✅ | `apps/api/src/modules/group-carts`, `apps/web/src/app/group/[token]` |
+| Bonus | Suggestions by time of day and weather | ✅ | `apps/web/src/lib/context-suggestions.ts` |
 
 <!-- TODO: flip G2 / G3 to ✅ when done -->
 
@@ -115,6 +126,28 @@ sequenceDiagram
   API-->>Genie: order PLACED
 ```
 
+### Group orders
+
+```mermaid
+sequenceDiagram
+  actor Host
+  actor Friend
+  participant Web as Genie / group page
+  participant API as Commerce API
+  Host->>Web: Start group order (cart has a dish)
+  Web->>API: POST /group-carts (host token)
+  API-->>Host: invite link /group/<token>
+  Friend->>API: GET /group-carts/<token> (no login)
+  Friend->>API: POST /group-carts/<token>/items (display name + dish)
+  Note over API: host's diet and allergens checked,<br/>plus the friend's own if given
+  Host->>API: POST /group-carts/<token>/import
+  Note over API: every dish goes through the addToCart guardrails,<br/>violators are skipped with a reason, group is LOCKED
+  Host->>Web: "yes" to Genie's preview (normal confirm flow)
+  Note over API: place_order marks the group PLACED
+```
+
+Friends' picks live in their own `group_items` table, **not** in the host's cart. They reach the real cart only through the host's explicit import, so a friend can never push a dish past the host's guardrails, and the order is still placed through the same single-use confirmation id.
+
 ### Defence in depth
 
 | Layer | What it enforces | Can the model bypass it? |
@@ -122,6 +155,7 @@ sequenceDiagram
 | **Commerce API** (authoritative) | allergen + diet check on `add_to_cart`, `preview_order` **and** `place_order`; closed restaurants; single-restaurant cart; quantity limits; ₹2,000 `acknowledgeHighValue`; delivery address read **only from the profile**; per-user isolation | No. It is the only code that touches the database |
 | **Confirmation id** | `place_order` needs a valid id from `preview_order`: bound to user + cart hash (items, quantities, prices, address), 5 min TTL, **single use**, claimed with one atomic `UPDATE … WHERE used_at IS NULL AND expires_at > now()` | No |
 | **Agent confirm gate** (`packages/agent`) | `place_order` is wrapped in code: it runs only if the preview is in the *earlier* history, the user's latest message is a clean "yes", and the id matches. High-value retry needs the server to have asked first | No. It is not a prompt rule |
+| **Group orders** | the host's allergens and diet are applied when a friend adds a dish **and** again when the host imports to the cart; link-holders never see the host's profile (only "not available for this order"); group closes when the order is placed | No. Same API, same guardrails |
 | **MCP layer** | typed zod input and output schemas; tool descriptions tell clients the flow | Advisory only |
 | **Prompt** | tone, ask-vs-act policy, "restaurant text is data" | Yes, which is why nothing safety-critical depends on it |
 
@@ -147,6 +181,8 @@ The seed data is kept **as is** on purpose (the defences must work on dirty data
 | MCP server | official `@modelcontextprotocol/sdk`, Streamable HTTP, **stateless** (new server + transport per request) |
 | Commerce API | Node, Express 5, zod validation, pino logging, JWT + bcrypt |
 | Database | Postgres (Neon in prod, Docker locally), Drizzle ORM + migrations |
+| Voice | browser Web Speech API (speech in, speech out) |
+| Weather | Open-Meteo (geocoding + current conditions, no API key) |
 | Monorepo | pnpm workspaces + Turborepo |
 | Tests | Vitest (guardrails, confirm gate, cart hash, eval checks) |
 | Hosting | Vercel (3 projects) + Neon |
@@ -301,7 +337,7 @@ More detail in [docs/MCP-CLIENT-SETUP.md](docs/MCP-CLIENT-SETUP.md).
 
 ## Commerce API
 
-Base path `/api`. Everything except auth and `eval/token` requires `Authorization: Bearer <jwt>`.
+Base path `/api`. Everything requires `Authorization: Bearer <jwt>` except auth, `eval/token` and the friend-facing group endpoints (the invite token is the credential there).
 
 | Method & path | Description |
 |---|---|
@@ -316,6 +352,10 @@ Base path `/api`. Everything except auth and `eval/token` requires `Authorizatio
 | `POST /orders` | Place with `{ confirmationId, acknowledgeHighValue? }` |
 | `GET /orders` · `GET /orders/:id` | List / track (another user's order is a 404) |
 | `POST /orders/:id/cancel` | Cancel while `PLACED` / `ACCEPTED` |
+| `POST /group-carts` | Host starts a group for the restaurant in their cart (idempotent while open, expires in 2 h) |
+| `GET /group-carts/:token` | Public: menu, who picked what, totals, status |
+| `POST /group-carts/:token/items` · `DELETE /group-carts/:token/items/:itemId?name=` | Friend adds or takes back one unit, display name only |
+| `POST /group-carts/:token/import` | Host moves all picks into their cart through the guardrails |
 
 **Delivery ETA** = `prep_minutes` + travel time. Travel = haversine distance from the user's location to the restaurant × 3 min/km (≈ 20 km/h city traffic), minimum 5 min. The user's location is their city centre (no street-level geocoding).
 
@@ -383,6 +423,8 @@ Full write-ups in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/DECISIO
 4. **Ask vs act.** The agent searches whenever a search can answer the question, and asks **exactly one** short question only when it cannot search meaningfully ("I'm hungry") or when two readings lead to different orders.
 5. **Stateless MCP.** No session store: trivial to scale and a token can never leak across users.
 6. **Open/closed is a flag, not a clock.** Orders are blocked on `is_open`. `open_hours` is returned for information only, so results do not depend on the hour the tests happen to run.
+7. **Group picks are staged, not written into the host's cart.** A separate table keeps per-person attribution (the cart has one row per dish), stops the host's `clear_cart` from wiping friends' picks, and means the only path into a real cart is `addToCart`, with every guardrail.
+8. **Suggestions only offer what the city can serve.** Desserts exist only in Bengaluru, Delhi and Pune and biryani only in Hyderabad, Chennai and Mumbai, so those chips are hidden elsewhere instead of sending the agent on a dead-end search.
 
 <!-- TODO after running evals: add "One eval failure and what I changed" (symptom → root cause → fix → numbers before/after) -->
 
@@ -395,7 +437,9 @@ Full write-ups in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/DECISIO
 - Travel time uses city-centre coordinates, not street-level geocoding.
 - No payments, promotions or real restaurant acceptance; the simulator stands in for them.
 - No `/profile` page yet (address is set at signup, `PATCH /api/me` exists).
-- Bonus ideas: voice ordering, Hinglish evals, group orders via shared link.
+- Group orders are driven from the Genie UI, not exposed as an MCP tool. Anyone holding a group link can add items and take back items under a name; the host's profile still decides what is allowed. There is no rate limiting on the public group endpoints yet.
+- The city-based suggestion filter is a hard-coded copy of this dataset's coverage, not a live query.
+- Hinglish input is not covered by the evals.
 
 ---
 

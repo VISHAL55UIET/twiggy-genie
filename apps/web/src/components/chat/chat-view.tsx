@@ -8,6 +8,7 @@ import { parseToolOutput, toolPartInfo, type AnyPart } from "@twiggy/agent";
 import { CartPanel } from "../cart-panel/cart-panel";
 import { ToolTrace } from "../tool-trace/tool-trace";
 import { ThemeToggle } from "../ui/theme-toggle";
+import { GroupOrderPanel } from "../group-order/group-order-panel";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import remarkGfm from "remark-gfm";
 import { useVoice } from "./use-voice";
@@ -104,7 +105,7 @@ export function ChatView({ user }: Props) {
   const [highValueAck, setHighValueAck] = useState(false);
   const [dismissedPreviewId, setDismissedPreviewId] = useState<string | null>(null);
   const [contextLabel, setContextLabel] = useState<string | null>(null);
-  const [suggestions, setSuggestions] = useState<string[]>(() => getTimeContext().suggestions);
+  const [suggestions, setSuggestions] = useState<string[]>(() => getTimeContext(new Date(), user.city).suggestions);
 
   const busy = status === "submitted" || status === "streaming";
   const endRef = useRef<HTMLDivElement>(null);
@@ -589,7 +590,14 @@ export function ChatView({ user }: Props) {
         </div>
 
         {panelTab === "cart" ? (
-          <CartPanel refreshKey={`${finishedCartTools}-${status}`} />
+          <>
+            <CartPanel refreshKey={`${finishedCartTools}-${status}`} />
+            <GroupOrderPanel
+              userId={user.id}
+              busy={busy}
+              onImported={() => submit("Show my cart and preview the order")}
+            />
+          </>
         ) : orders.length === 0 ? (
           <p className="muted small">No orders placed yet.</p>
         ) : (

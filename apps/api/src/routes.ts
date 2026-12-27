@@ -8,10 +8,8 @@ import { usersRouter } from "./modules/users/users.routes.js";
 
 export const routes = Router();
 
-// Public routes pehle (signup, login, eval token)
 routes.use(authRouter);
 
-// Iske neeche sab routers apne andar requireAuth lagate hain
 routes.use(usersRouter);
 routes.use(restaurantsRouter);
 routes.use(cartRouter);

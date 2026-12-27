@@ -2,7 +2,7 @@ import { and, desc, eq, gt, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { env } from "../../config/env.js";
 import { db } from "../../db/client.js";
-import { cartItems, carts, orderConfirmations, orderItems, orders, restaurants } from "../../db/schema/index.js";
+import { cartItems, carts, groupCarts, orderConfirmations, orderItems, orders, restaurants } from "../../db/schema/index.js";
 import { dishViolations } from "../../guardrails/index.js";
 import type { DbLike } from "../../lib/db-types.js";
 import { AppError, notFoundError } from "../../lib/errors.js";
@@ -195,6 +195,17 @@ export async function placeOrder(userId: string, confirmationId: string, acknowl
       await tx.delete(cartItems).where(eq(cartItems.cartId, cart.id));
       await tx.update(carts).set({ restaurantId: null, updatedAt: new Date() }).where(eq(carts.id, cart.id));
     }
+    // Close the shared link: late joiners can't add to an order that is already placed.
+    await tx
+      .update(groupCarts)
+      .set({ status: "PLACED" })
+      .where(
+        and(
+          eq(groupCarts.hostUserId, userId),
+          eq(groupCarts.restaurantId, ev.restaurant.id),
+          inArray(groupCarts.status, ["OPEN", "LOCKED"]),
+        ),
+      );
     return orderDto(tx, order!);
   });
 }
